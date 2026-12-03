@@ -449,8 +449,8 @@ class SpectrumAnalyzer(Device, Readable):
         full_path = f"Y:\\{RE.md['cycle']}\\{RE.md['data_session']}\\assets\\mbs\\{date_string}\\{sample_name}"
         self.file_path.put(full_path, use_complete=True)
         path = _convert_path_to_posix(Path(self.file_path.get()))
-        # A trigger completes when the acquisition it started ends (ACQ:STATUS returns
-        # to 0) and fails if no frame was committed or the max count limit trips
+        # A trigger completes when no acquisition is running any more (ACQ:STATUS is 0)
+        # and fails if no frame was committed or the max count limit trips
         self._subscriptions = [
             (
                 self.acquisition_status,
@@ -499,24 +499,33 @@ class SpectrumAnalyzer(Device, Readable):
                 self._acquisition_started = True
                 return
             if not self._acquisition_started:
-                # A 0 published before this trigger's acquisition started
+                # A 0 published before this trigger's ACQUIRE=1 was handled, e.g. by
+                # the stop in stage() or when the monitor was created
                 return
+        self._acquisition_ended(
+            status,
+            "The acquisition ended without the A1Soft IOC saving a frame; "
+            "see the IOC log",
+        )
+
+    def _acquisition_ended(self, status, failure):
+        """Finish ``status`` now that no acquisition is running: it succeeded if the
+        IOC committed a frame for it, otherwise it fails with ``failure``."""
+        if status is None:
+            return
         # The IOC publishes NUM_CAPTURED before resetting ACQ:STATUS
         if self.num_captured.get(use_monitor=False) >= self._expected_captured:
             self._complete_trigger(status)
         else:
-            self._complete_trigger(
-                status,
-                RuntimeError(
-                    "The acquisition ended without the A1Soft IOC saving a frame; "
-                    "see the IOC log"
-                ),
-            )
+            self._complete_trigger(status, RuntimeError(failure))
 
     def _live_max_count_exceeded_monitor(self, value=None, **kwargs):
-        if value:
+        status = self._status
+        # Only read the counts for a pending trigger: CA reads block this monitor
+        # callback thread, which also delivers the ACQ:STATUS updates
+        if value and status is not None:
             self._complete_trigger(
-                self._status,
+                status,
                 RuntimeError(
                     f"Max count safety limit exceeded: {self.live_max_count.get()} > {self.live_max_count_threshold.get()}"
                 ),
@@ -536,18 +545,14 @@ class SpectrumAnalyzer(Device, Readable):
 
         def acquire_put_done(**kwargs):
             # The IOC rejects ACQUIRE=1 (e.g. max count flag still set, detector not in
-            # STANDBY) by raising in its putter; ACQUIRE then stays 0 and no frame is
-            # committed. Channel Access put callbacks do not report that failure.
-            if status.done or self.acquire.get(use_monitor=False) == 1:
-                return
-            if self.num_captured.get(use_monitor=False) >= self._expected_captured:
-                return
-            self._complete_trigger(
-                status,
-                RuntimeError(
-                    "The A1Soft IOC did not start the acquisition; see the IOC log"
-                ),
-            )
+            # STANDBY) by raising in its putter, which Channel Access put callbacks do
+            # not report. Once the putter is done, ACQ:STATUS is 1 unless the
+            # acquisition was rejected or has already ended.
+            if self.acquisition_status.get(use_monitor=False) != 1:
+                self._acquisition_ended(
+                    status,
+                    "The A1Soft IOC did not start the acquisition; see the IOC log",
+                )
 
         self.acquire.put(1, callback=acquire_put_done)
         return status
