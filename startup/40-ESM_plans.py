@@ -2130,7 +2130,8 @@ def _step_and_sample(motor, target, signal, settle, n, delay):
 def m3_adjust_hillclimb(
     *,
     motor=M3.Ry,
-    signal=qem08.current1.mean_value,
+#    signal=xqem01.current3.mean_value,
+    signal=qem08.current3.mean_value,
     diag=M4AUdiag.trans,
     diag_in=-6,
     diag_out=2,
