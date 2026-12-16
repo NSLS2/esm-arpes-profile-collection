@@ -72,7 +72,9 @@ nslsii.configure_base(get_ipython().user_ns,
                       tiled_inserter,
                       publish_documents_with_kafka="arpes",
                       redis_prefix="esm-arpes-",
-                      redis_url="info.esm.nsls2.bnl.gov")
+                      redis_url="info.esm.nsls2.bnl.gov",
+                      configure_logging=False, # disable legacy logging
+                      )
 
 
 # Set ipython startup dir variable (used in some modules):
@@ -102,3 +104,4 @@ class ProposalIDPrompt(Prompts):
 
 ip = get_ipython()
 ip.prompts = ProposalIDPrompt(ip)
+nslsii.configure_bluesky_json_logging(ipython=ip, RE=RE)
