@@ -1,9 +1,42 @@
 [workspace]
 channels = ["conda-forge"]
 name = "esm-arpes-profile-collection"
-platforms = [{ platform = "linux-64", glibc = "2.17" }]
+platforms = [{ platform = "linux-64", glibc = "2.17" }, "linux-64"]
 version = "2026.3.0"
 requires-pixi = ">=0.82.1"
+
+[workspace.exclude-newer]
+cutoff = "7days"
+
+[workspace.exclude-newer.exemptions]
+# Security updates and packages maintained by NSLS-II or its collaborators.
+ca-certificates = "*"
+certifi = "*"
+pip = "*"
+bluesky = "*"
+bluesky-base = "*"
+bluesky-tiled-plugins = "*"
+event-model = "*"
+nslsii = "*"
+ophyd = "*"
+ophyd-async = "*"
+redis-json-dict = "*"
+tiled = "*"
+tiled-base = "*"
+tiled-client = "*"
+tiled-formats = "*"
+tiled-server = "*"
+bluesky-httpserver = "*"
+bluesky-queueserver = "*"
+bluesky-queueserver-api = "*"
+
+# The deployed profile and its lock target glibc 2.17; the tools use conda-forge's default.
+[feature.beamline]
+platforms = ["linux-64-glibc-2-17"]
+
+[feature.beamline.dependencies]
+python-confluent-kafka = ">=2.15.0,<3"
+ca-certificates = ">=2026.10.19"
 
 [feature.profile.dependencies]
 bluesky-base = ">=1.15.1,<2"
@@ -65,20 +98,97 @@ pvs = "ipython --profile-dir=. -c 'get_pv_types(); exit()'"
 pytest = ">=9.1.1,<10"
 
 [feature.test.tasks]
-tests = "pytest tests"
+tests = { cmd = "pytest tests", default-environment = "test" }
 
-[environments.test]
-features = ["profile", "test"]
-solve-group = "profile"
+[feature.tools]
+platforms = ["linux-64"]
 
-[environments.terminal]
-features = ["profile", "terminal"]
-solve-group = "profile"
+[feature.tools.dependencies]
+bluesky = ">=1.16.0,<2"
+bluesky-tiled-plugins = ">=2.0.13,<3"
+ca-certificates = ">=2026.10.23,<2027"
+certifi = ">=2026.10.23,<2027"
+ipython = ">=9.18.1,<10"
+nslsii = ">=0.13.0,<0.14"
+ophyd-async = ">=0.21.4,<0.22"
+pip = ">=26.2.2,<27"
+python = ">=3.11,<3.14"
+redis-json-dict = ">=0.2.2,<0.3"
+tiled-client = ">=0.2.22,<0.3"
 
-[environments.qs]
-features = ["profile", "qs"]
-solve-group = "profile"
+[feature.tools.pypi-dependencies]
+esm-arpes-tools = { path = ".", editable = true }
 
-[dependencies]
-python-confluent-kafka = ">=2.15.0,<3"
-ca-certificates = ">=2026.10.19"
+[feature.py311.dependencies]
+python = "3.11.*"
+
+[feature.py312.dependencies]
+python = "3.12.*"
+
+[feature.py313.dependencies]
+python = "3.13.*"
+
+[feature.dev.dependencies]
+matplotlib = ">=3.11.2,<4"
+nexpy = ">=2.1.0,<3"
+pyside6 = ">=6.11.3,<7"
+qtpy = ">=2.4.3,<3"
+copier = ">=9.19.1,<10"
+hatch = ">=1.18.2,<2"
+import-linter = ">=2.15,<3"
+inflection = ">=0.5.1,<0.6"
+mdformat = ">=1.0.0,<2"
+mdformat-frontmatter = ">=2.1.2,<3"
+mdformat-ruff = ">=0.1.3,<0.2"
+nbstripout = ">=0.9.1,<0.10"
+pre-commit = ">=4.7.0,<5"
+pre-commit-hooks = ">=6.0.0,<7"
+pyright = ">=1.1.414,<2"
+pytest = ">=9.2.0,<10"
+pytest-asyncio = ">=1.4.1.post1,<2"
+pytest-cov = ">=7.1.0,<8"
+pytest-mock = ">=3.17.0,<4"
+pytest-timeout = ">=2.4.0,<3"
+python-ruff = ">=0.17.3,<0.18"
+ruff = ">=0.17.3,<0.18"
+tiled-server = ">=0.2.22,<0.3"
+
+[feature.dev.tasks]
+tests = { cmd = "pytest --cov=src/esm_arpes_tools --cov-report=term", description = "Run the package tests with coverage" }
+lint = { cmd = "pre-commit run --all-files", default-environment = "dev", description = "Run all pre-commit checks" }
+update-template = { cmd = "copier update --trust .", default-environment = "dev", description = "Update the project from the latest copier template" }
+
+[feature.dev.tasks.start-sample]
+description = "Start the sample package profile (not the beamline startup profile)"
+default-environment = "dev"
+cmd = "test -n \"$BS_PROFILE\" || (echo 'BS_PROFILE is not set, e.g. BS_PROFILE=collection' && exit 1) && unset SESSION_MANAGER PYTHONPATH PYTHONUSERBASE && MPLBACKEND=qtagg ipython -i src/esm_arpes_tools/profiles/$BS_PROFILE.py --"
+
+[feature.dev.tasks.start-sample.env]
+# Set BEAMLINE_ACRONYM here to use the same acronym for every sample session.
+# BEAMLINE_ACRONYM = "TST"
+
+[feature.docs.dependencies]
+linkify-it-py = ">=2.2.0,<3"
+myst-parser = ">=5.2.0,<6"
+shibuya = ">=2026.7.12,<2027"
+sphinx = ">=9.1.1,<10"
+sphinx-autobuild = ">=2025.8.25,<2026"
+sphinx-autodoc2 = ">=0.5.0,<0.6"
+sphinx-copybutton = ">=0.5.2,<0.6"
+sphinx-design = ">=0.8.0,<0.9"
+sphinxcontrib-mermaid = ">=2.1.1,<3"
+
+[feature.docs.tasks]
+docs = { cmd = "sphinx-build -W --keep-going -b html docs docs/_build/html", default-environment = "docs", description = "Build the HTML documentation" }
+docs-live = { cmd = "sphinx-autobuild --watch src docs docs/_build/html", default-environment = "docs", description = "Serve the documentation with live reload" }
+
+[environments]
+default = ["beamline"]
+test = { features = ["beamline", "profile", "test"], solve-group = "profile" }
+terminal = { features = ["beamline", "profile", "terminal"], solve-group = "profile" }
+qs = { features = ["beamline", "profile", "qs"], solve-group = "profile" }
+dev = ["tools", "dev"]
+py311 = ["tools", "dev", "py311"]
+py312 = ["tools", "dev", "py312"]
+py313 = ["tools", "dev", "py313"]
+docs = ["tools", "docs"]

@@ -1,29 +1,130 @@
-name: Test IPython beamline profiles
-permissions:
-  contents: read
+name: CI
 
 on:
+  pull_request:
   push:
     branches:
       - main
-  pull_request:
-  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  testing_beamline_profiles:
-    name: Test profile
-
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Setup Pixi
+      - name: Install pixi environment
         uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94 # v0.11.2
         with:
           pixi-version: v0.82.1
-          cache: false
-          environments: test
+          frozen: true
+          environments: dev
 
-      - name: Run pytest
-        run: pixi run tests
+      - name: Run pre-commit checks
+        run: pixi run --as-is -e dev pre-commit run --all-files --show-diff-on-failure
+
+  unit-tests:
+    name: Unit Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: py311
+            python-version: "3.11"
+          - environment: py312
+            python-version: "3.12"
+          - environment: py313
+            python-version: "3.13"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pixi environment
+        uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94 # v0.11.2
+        with:
+          pixi-version: v0.82.1
+          frozen: true
+          environments: ${{ matrix.environment }}
+
+      - name: Run tests
+        run: pixi run --as-is -e ${{ matrix.environment }} tests
+
+      - name: Build distributions
+        run: pixi run --as-is -e ${{ matrix.environment }} hatch build
+
+  discover-profiles:
+    name: Discover Profiles
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      profiles: ${{ steps.discover.outputs.profiles }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List profiles
+        id: discover
+        run: |
+          shopt -s nullglob
+          profiles=()
+          for path in src/*/profiles/*.py; do
+            name="$(basename "$path" .py)"
+            [[ "$name" == __init__ ]] || profiles+=("$name")
+          done
+          echo "profiles=$(jq -cn '$ARGS.positional' --args "${profiles[@]}")" >> "$GITHUB_OUTPUT"
+
+  profiles:
+    name: Load Profile (${{ matrix.profile }})
+    needs: discover-profiles
+    if: needs.discover-profiles.outputs.profiles != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(needs.discover-profiles.outputs.profiles) }}
+    env:
+      PIXI_ENVIRONMENT: dev
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pixi environment
+        uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94 # v0.11.2
+        with:
+          pixi-version: v0.83.0
+          frozen: true
+          environments: ${{ env.PIXI_ENVIRONMENT }}
+
+      - name: Load profile in mock mode
+        env:
+          BS_PROFILE: ${{ matrix.profile }}
+          BEAMLINE_ACRONYM: TST
+          QT_QPA_PLATFORM: offscreen
+          # Stream output as it happens instead of in one block at exit
+          PYTHONUNBUFFERED: "1"
+        # `start-sample` runs `ipython -i`, which reports profile errors but still exits 0, so
+        # the check fed to the interactive prompt exits 1 if the profile raised. It also
+        # ends the output with a newline; otherwise GitHub's log viewer can show the
+        # trailing prompt chunk twice.
+        run: |
+          echo 'import os, sys; failed = hasattr(sys, "last_value"); print("\nProfile failed to load" if failed else "\nProfile loaded successfully", flush=True); os._exit(int(failed))' \
+            | pixi run --as-is -e "$PIXI_ENVIRONMENT" start-sample --mock

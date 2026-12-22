@@ -1,0 +1,34 @@
+name: Test IPython beamline profiles
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  testing_beamline_profiles:
+    name: Test profile
+
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Frozen: the lock also holds the beamline-local bsstudio path of the terminal
+      # environment, which is absent here and would fail a lock up-to-date check.
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@ad1da6449d9e506fd127fd67ab2d054a769f6a94 # v0.11.2
+        with:
+          pixi-version: v0.82.1
+          cache: false
+          frozen: true
+          environments: test
+
+      - name: Run pytest
+        run: pixi run --as-is -e test tests

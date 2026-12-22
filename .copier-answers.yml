@@ -1,0 +1,11 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: ae9f545
+_src_path: https://github.com/NSLS2/nsls2-tools-template.git
+author_email: ''
+author_name: Brookhaven National Laboratory
+copyright_year: '2021'
+github_organization: NSLS2
+package_name: esm_arpes_tools
+project_description: Tools for the NSLS-II ESM ARPES endstation.
+project_name: esm-arpes-tools
+repository_name: esm-arpes-profile-collection
